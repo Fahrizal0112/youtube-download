@@ -1,0 +1,232 @@
+<!doctype html>
+<html lang="id">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>YouTube Downloader</title>
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+
+      body {
+        margin: 0;
+        font-family: Arial, sans-serif;
+        background: #111827;
+        color: #f9fafb;
+        min-height: 100vh;
+        display: grid;
+        place-items: center;
+        padding: 24px;
+      }
+
+      .card {
+        width: 100%;
+        max-width: 760px;
+        background: #1f2937;
+        border: 1px solid #374151;
+        border-radius: 18px;
+        padding: 28px;
+        box-shadow: 0 24px 60px rgba(0, 0, 0, 0.35);
+      }
+
+      h1 {
+        margin: 0 0 8px;
+      }
+
+      p {
+        color: #cbd5e1;
+      }
+
+      form {
+        display: flex;
+        gap: 10px;
+        margin: 24px 0;
+      }
+
+      input {
+        flex: 1;
+        padding: 14px 16px;
+        border-radius: 10px;
+        border: 1px solid #4b5563;
+        background: #111827;
+        color: #fff;
+        font-size: 16px;
+      }
+
+      button,
+      a.download {
+        border: 0;
+        border-radius: 10px;
+        padding: 14px 18px;
+        background: #ef4444;
+        color: #fff;
+        font-weight: 700;
+        cursor: pointer;
+        text-decoration: none;
+        display: inline-block;
+      }
+
+      button:disabled {
+        opacity: 0.6;
+        cursor: not-allowed;
+      }
+
+      .video {
+        display: none;
+        gap: 18px;
+        margin-top: 20px;
+        align-items: flex-start;
+      }
+
+      .video img {
+        width: 220px;
+        max-width: 100%;
+        border-radius: 12px;
+      }
+
+      .formats {
+        margin-top: 18px;
+        display: grid;
+        gap: 10px;
+      }
+
+      .format {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        gap: 12px;
+        padding: 12px;
+        background: #111827;
+        border: 1px solid #374151;
+        border-radius: 12px;
+      }
+
+      .status {
+        min-height: 22px;
+        color: #fbbf24;
+      }
+
+      @media (max-width: 680px) {
+        form,
+        .video,
+        .format {
+          flex-direction: column;
+        }
+
+        .video {
+          display: none;
+        }
+
+        button,
+        a.download {
+          width: 100%;
+          text-align: center;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <main class="card">
+      <h1>YouTube Downloader</h1>
+      <p>Masukkan link YouTube, lalu pilih kualitas MP4 yang tersedia.</p>
+
+      <form id="downloadForm">
+        <input id="urlInput" type="url" placeholder="https://www.youtube.com/watch?v=..." required />
+        <button id="submitButton" type="submit">Cek Video</button>
+      </form>
+
+      <div id="status" class="status"></div>
+
+      <section id="video" class="video">
+        <img id="thumbnail" alt="Thumbnail video" />
+        <div>
+          <h2 id="title"></h2>
+          <p id="meta"></p>
+        </div>
+      </section>
+
+      <div id="formats" class="formats"></div>
+    </main>
+
+    <script>
+      const form = document.getElementById('downloadForm');
+      const urlInput = document.getElementById('urlInput');
+      const submitButton = document.getElementById('submitButton');
+      const statusEl = document.getElementById('status');
+      const videoEl = document.getElementById('video');
+      const thumbnailEl = document.getElementById('thumbnail');
+      const titleEl = document.getElementById('title');
+      const metaEl = document.getElementById('meta');
+      const formatsEl = document.getElementById('formats');
+
+      const formatBytes = (bytes) => {
+        if (!bytes) return 'Ukuran tidak tersedia';
+        const mb = bytes / 1024 / 1024;
+        return `${mb.toFixed(1)} MB`;
+      };
+
+      form.addEventListener('submit', async (event) => {
+        event.preventDefault();
+
+        const url = urlInput.value.trim();
+        if (!url) return;
+
+        submitButton.disabled = true;
+        statusEl.textContent = 'Mengambil info video...';
+        videoEl.style.display = 'none';
+        formatsEl.innerHTML = '';
+
+        try {
+          const response = await fetch(`/api/info?url=${encodeURIComponent(url)}`);
+          const data = await response.json();
+
+          if (!response.ok) {
+            throw new Error(data.error || 'Gagal mengambil info video');
+          }
+
+          titleEl.textContent = data.title || 'Tanpa judul';
+          thumbnailEl.src = data.thumbnail || '';
+          metaEl.textContent = [data.uploader, data.duration ? `${data.duration} detik` : null]
+            .filter(Boolean)
+            .join(' • ');
+          videoEl.style.display = 'flex';
+
+          const downloadableFormats = data.formats.filter((format) => format.hasVideo);
+
+          const mp3Html = `
+            <div class="format" style="border-color: #ef4444; margin-bottom: 20px;">
+              <span><strong>Audio MP3</strong> · kualitas terbaik</span>
+              <a class="download" href="/api/download?url=${encodeURIComponent(url)}&formatId=mp3&title=${encodeURIComponent(data.title)}" download>Download MP3</a>
+            </div>
+          `;
+
+          if (!downloadableFormats.length) {
+            statusEl.textContent = 'Tidak ada format MP4 yang bisa diunduh.';
+            return;
+          }
+
+          statusEl.textContent = `Ditemukan ${downloadableFormats.length} format.`;
+          formatsEl.innerHTML = mp3Html + downloadableFormats
+            .map(
+              (format) => `
+                <div class="format">
+                  <span>${format.quality} · ${format.ext.toUpperCase()} · ${formatBytes(format.filesize)} ${
+                    format.hasAudio ? '' : '· video only'
+                  }</span>
+                  <a class="download" href="/api/download?url=${encodeURIComponent(url)}&formatId=${
+                    format.formatId
+                  }&title=${encodeURIComponent(data.title)}" download>Download</a>
+                </div>
+              `,
+            )
+            .join('');
+        } catch (error) {
+          statusEl.textContent = error.message;
+        } finally {
+          submitButton.disabled = false;
+        }
+      });
+    </script>
+  </body>
+</html>
